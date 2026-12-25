@@ -21,7 +21,6 @@ from ..core.anchor import (
     XML_SPACE,
     AnchorError,
     SpanMatch,
-    build_char_stream,
     find_matches_in_paragraph,
     iter_all_paragraphs,
     split_runs_for_span,
@@ -239,9 +238,6 @@ def render_risk_matrix_md(
             ]
         )
     return "\n".join(lines)
-
-
-_render_risk_matrix_md = render_risk_matrix_md
 
 
 def _resolve_finding(

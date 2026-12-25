@@ -151,6 +151,55 @@ def _cmd_validate_plan(args: argparse.Namespace) -> int:
         "whole_para_overrides": surgical["whole_para_overrides"],
         "errors": dry_res.errors,
     }
+    if getattr(args, "strict", False):
+        strict_violations: list[dict] = []
+        preview_by_fid = {pv.finding_id: pv for pv in dry_res.previews}
+        override_set = set(surgical["whole_para_overrides"])
+        per_finding = surgical.get("per_finding", {})
+
+        for finding in plan.findings:
+            pv = preview_by_fid.get(finding.finding_id)
+            pf = per_finding.get(finding.finding_id, {})
+            cov = pf.get("coverage", 0.0)
+            if pv is not None and pv.status != "resolved":
+                strict_violations.append(
+                    {
+                        "finding_id": finding.finding_id,
+                        "rule_id": finding.rule_id,
+                        "reason": f"anchor_{pv.status}",
+                        "coverage": cov,
+                        "detail": pv.note,
+                    }
+                )
+            if finding.finding_id in override_set:
+                strict_violations.append(
+                    {
+                        "finding_id": finding.finding_id,
+                        "rule_id": finding.rule_id,
+                        "reason": "whole_para_override",
+                        "coverage": cov,
+                        "detail": f"Whole-paragraph override detected (coverage={cov:.4f} >= 0.75)",
+                    }
+                )
+            elif (
+                finding.action in ("replace", "delete")
+                and pf.get("mode") != "surgical_insert"
+                and cov >= 0.75
+            ):
+                strict_violations.append(
+                    {
+                        "finding_id": finding.finding_id,
+                        "rule_id": finding.rule_id,
+                        "reason": "quote_coverage_gte_0.75",
+                        "coverage": cov,
+                        "detail": f"Quote coverage {cov:.4f} >= 0.75 threshold",
+                    }
+                )
+
+        out["strict_violations"] = strict_violations
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 2 if strict_violations else 0
+
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if dry_res.unresolved_count == 0 else 1
 
@@ -281,6 +330,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_valp = sub.add_parser("validate-plan", help="Validate ReviewPlan JSON schema, OOXML anchors, and surgical metrics")
     p_valp.add_argument("docx", help="Path to source .docx")
     p_valp.add_argument("--plan", required=True, help="Path to ReviewPlan JSON")
+    p_valp.add_argument(
+        "--strict",
+        action="store_true",
+        help="Hard gate: exit rc=2 on unresolved anchors, whole-paragraph overrides, or quote coverage >= 0.75",
+    )
     p_valp.set_defaults(func=_cmd_validate_plan)
 
     p_app = sub.add_parser("apply", help="Apply ReviewPlan JSON to .docx with OOXML Track Changes & Comments")
